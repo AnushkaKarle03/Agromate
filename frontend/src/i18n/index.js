@@ -1,0 +1,86 @@
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+
+const resources = {
+  en: {
+    translation: {
+      appName: "AgroMate",
+      tagline: "Connect with verified farm labourers & machinery nearby",
+      loginRegister: "Login / Register",
+      logout: "Logout",
+      dashboard: "Dashboard",
+      overview: "Overview",
+      findLabour: "Find Labourers",
+      findMachinery: "Find Machinery",
+      jobs: "Open Jobs",
+      bookings: "Bookings",
+      postJob: "Post a Job",
+      addMachinery: "List Machinery",
+      myProfile: "My Profile",
+      adminPanel: "Admin Moderation",
+      offlineBanner: "You are offline — showing cached view.",
+      pendingVerification: "Your account is pending Admin verification. Some actions are locked.",
+      verifiedBadge: "Verified",
+      heroTitle: "Smart Farming Workforce & Machinery Marketplace",
+      heroSubtitle: "Hire skilled agricultural workers, rent tractors & harvesters, and manage bookings in one mobile-friendly place.",
+      getStarted: "Get Started / Sign In",
+    },
+  },
+  hi: {
+    translation: {
+      appName: "एग्रोमेट (AgroMate)",
+      tagline: "आस-पास के सत्यापित कृषि श्रमिकों और मशीनरी से जुड़ें",
+      loginRegister: "लॉगिन / रजिस्टर",
+      logout: "लॉगआउट",
+      dashboard: "डैशबोर्ड",
+      overview: "अवलोकन",
+      findLabour: "श्रमिक खोजें",
+      findMachinery: "मशीनरी खोजें",
+      jobs: "उपलब्ध काम",
+      bookings: "बुकिंग",
+      postJob: "काम पोस्ट करें",
+      addMachinery: "मशीनरी जोड़ें",
+      myProfile: "मेरी प्रोफ़ाइल",
+      adminPanel: "एडमिन पैनल",
+      offlineBanner: "आप ऑफ़लाइन हैं — कैश्ड डेटा दिखाया जा रहा है।",
+      pendingVerification: "आपका खाता एडमिन सत्यापन की प्रतीक्षा में है।",
+      verifiedBadge: "सत्यापित",
+      heroTitle: "स्मार्ट कृषि श्रमिक और मशीनरी बाज़ार",
+      heroSubtitle: "कुशल कृषि श्रमिकों को काम पर रखें, ट्रैक्टर और हार्वेस्टर किराए पर लें, और बुकिंग प्रबंधित करें।",
+      getStarted: "शुरू करें / लॉगिन करें",
+    },
+  },
+  mr: {
+    translation: {
+      appName: "अॅग्रोमेट (AgroMate)",
+      tagline: "जवळच्या सत्यापित शेतमजूर आणि कृषी यंत्रसामग्रीशी जोडा",
+      loginRegister: "लॉगिन / नोंदणी",
+      logout: "लॉगआउट",
+      dashboard: "डॅशबोर्ड",
+      overview: "आढावा",
+      findLabour: "मजूर शोधा",
+      findMachinery: "यंत्रसामग्री शोधा",
+      jobs: "उपलब्ध कामे",
+      bookings: "बुकिंग",
+      postJob: "काम पोस्ट करा",
+      addMachinery: "यंत्र जोडा",
+      myProfile: "माझी प्रोफाइल",
+      adminPanel: "अॅडमिन पॅनेल",
+      offlineBanner: "तुम्ही ऑफलाइन आहात — जतन केलेली माहिती दिसत आहे.",
+      pendingVerification: "तुमचे खाते अॅडमिन पडताळणीच्या प्रतीक्षेत आहे.",
+      verifiedBadge: "सत्यापित",
+      heroTitle: "स्मार्ट शेतमजूर आणि कृषी यंत्रसामग्री बाजारपेठ",
+      heroSubtitle: "कुशल शेतमजूर मिळवा, ट्रॅक्टर व हार्वेस्टर भाड्याने घ्या आणि बुकिंग व्यवस्थापित करा.",
+      getStarted: "सुरू करा / लॉगिन करा",
+    },
+  },
+};
+
+i18n.use(initReactI18next).init({
+  resources,
+  lng: localStorage.getItem("agromate_lang") || "en",
+  fallbackLng: "en",
+  interpolation: { escapeValue: false },
+});
+
+export default i18n;

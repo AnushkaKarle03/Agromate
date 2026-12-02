@@ -2,7 +2,8 @@
 
 > **Version:** 1.0
 > **Purpose:** Run this once with any agentic AI to generate your project's `AGENT_MD/spec.md` from raw input.
-> **Usage:** `"Follow AGENT_MD/spec_init.md. My raw project idea is: [paste your dump here]"`
+> **Usage:** `"Follow AGENT_MD/spec_init.md. My raw project idea is: [In the agricultural sector, farmers often face difficulties finding reliable farm labourers at the right time, especially during busy farming seasons. At the same time, many agricultural labourers struggle to find available work opportunities due to a lack of proper information and communication channels.Currently, finding farm workers or farm jobs often depends on personal contacts, local agents, or word-of-mouth communication. This process can be time-consuming and unreliable.
+Therefore, there is a need for a centralized digital platform that connects farmers who need labourers with labourers who are looking for agricultural work. The platform will allow farmers to post their labour requirements and enable workers to discover suitable job opportunities, making the process of finding and hiring farm labour easier, faster, and more accessible]"`
 
 ---
 

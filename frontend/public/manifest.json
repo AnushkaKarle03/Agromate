@@ -1,0 +1,9 @@
+{
+  "name": "AgroMate",
+  "short_name": "AgroMate",
+  "description": "Connect farmers, agricultural labourers, and machinery owners.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fafaf9",
+  "theme_color": "#15803d"
+}

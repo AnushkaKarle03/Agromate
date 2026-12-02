@@ -1,0 +1,11 @@
+ALTER TABLE users ALTER COLUMN phone DROP NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique_idx
+  ON users (email)
+  WHERE email IS NOT NULL;
+
+ALTER TABLE otp_codes ALTER COLUMN phone DROP NOT NULL;
+ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS target VARCHAR(255);
+ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS channel VARCHAR(10) NOT NULL DEFAULT 'sms';
+
+UPDATE otp_codes SET target = phone WHERE target IS NULL AND phone IS NOT NULL;
