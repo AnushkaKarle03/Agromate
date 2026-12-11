@@ -20,11 +20,16 @@ async function seed() {
   const userMap = {};
   for (const u of demoUsers) {
     const { rows } = await pool.query(
-      `INSERT INTO users (name, phone, password_hash, role, is_verified)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (phone) DO UPDATE SET name = EXCLUDED.name, is_verified = EXCLUDED.is_verified
+      `INSERT INTO users (name, phone, password_hash, role, roles, is_verified)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (phone) DO UPDATE SET
+         name = EXCLUDED.name,
+         password_hash = EXCLUDED.password_hash,
+         role = EXCLUDED.role,
+         roles = EXCLUDED.roles,
+         is_verified = EXCLUDED.is_verified
        RETURNING id, phone, role`,
-      [u.name, u.phone, passHash, u.role, u.is_verified]
+      [u.name, u.phone, passHash, u.role, [u.role], u.is_verified]
     );
     userMap[u.phone] = rows[0];
   }

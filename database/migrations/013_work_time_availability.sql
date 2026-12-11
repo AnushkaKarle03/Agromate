@@ -1,0 +1,7 @@
+ALTER TABLE labourer_profiles
+  ADD COLUMN IF NOT EXISTS available_from TIME NOT NULL DEFAULT '08:00',
+  ADD COLUMN IF NOT EXISTS available_until TIME NOT NULL DEFAULT '17:00';
+
+ALTER TABLE jobs
+  ADD COLUMN IF NOT EXISTS work_start_time TIME,
+  ADD COLUMN IF NOT EXISTS work_end_time TIME;

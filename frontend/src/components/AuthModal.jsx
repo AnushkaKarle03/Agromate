@@ -1,20 +1,41 @@
-import React, { useState } from "react";
-import { X, Phone, Lock, User, ShieldCheck, Mail } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { X, Phone, Lock, User, ShieldCheck, Mail, Calendar } from "lucide-react";
 import { apiFetch } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 
 const PHONE_REGEX = /^\d{10}$/;
 const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const NAME_REGEX = /^[A-Za-z\s]{2,120}$/;
+const NAME_REGEX = /^[\p{L}\p{M}\s]{2,120}$/u;
+
+function computeAge(dobStr) {
+  if (!dobStr) return null;
+  const birth = new Date(dobStr);
+  if (Number.isNaN(birth.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const m = today.getMonth() - birth.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) age--;
+  return age >= 0 ? age : null;
+}
+
+function getMaxDobFor14() {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - 14);
+  return d.toISOString().slice(0, 10);
+}
 
 export function AuthModal() {
-  const { authModalOpen, closeAuthModal, loginSuccess } = useAuth();
-  const [mode, setMode] = useState("login"); // 'login' | 'register'
-  const [channel, setChannel] = useState("sms"); // 'sms' | 'email'
+  const { t, i18n } = useTranslation();
+  const { authModalOpen, authModalMode, closeAuthModal, loginSuccess } = useAuth();
+  const [mode, setMode] = useState(authModalMode || "login");
+  const [channel, setChannel] = useState("sms");
   const [name, setName] = useState("");
+  const [dob, setDob] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [preferredLanguage, setPreferredLanguage] = useState(i18n.language || "en");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("farmer");
   const [otp, setOtp] = useState("");
@@ -23,7 +44,16 @@ export function AuthModal() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (authModalOpen) {
+      setMode(authModalMode || "login");
+      setError("");
+    }
+  }, [authModalOpen, authModalMode]);
+
   if (!authModalOpen) return null;
+
+  const maxDob14 = getMaxDobFor14();
 
   const resetOtp = () => {
     setOtp("");
@@ -32,12 +62,20 @@ export function AuthModal() {
     setError("");
   };
 
+  const handleLangChange = (lang) => {
+    setPreferredLanguage(lang);
+    i18n.changeLanguage(lang);
+    localStorage.setItem("agromate_lang", lang);
+  };
+
   const validateContact = () => {
-    if (channel === "sms" && !PHONE_REGEX.test(phone.trim())) {
-      return "Phone number must be exactly 10 digits.";
+    if (mode === "register" || channel === "sms") {
+      if (!PHONE_REGEX.test(phone.trim())) {
+        return t("phoneMustBe10Digits");
+      }
     }
     if (channel === "email" && !EMAIL_REGEX.test(email.trim())) {
-      return "Please enter a valid email address.";
+      return t("validEmailRequired");
     }
     return null;
   };
@@ -46,9 +84,16 @@ export function AuthModal() {
     e.preventDefault();
     setError("");
 
-    if (mode === "register" && !NAME_REGEX.test(name.trim())) {
-      setError("Name must contain only letters and spaces (min 2 characters).");
-      return;
+    if (mode === "register") {
+      if (!NAME_REGEX.test(name.trim())) {
+        setError(t("nameLettersRequired"));
+        return;
+      }
+      const age = computeAge(dob);
+      if (age === null || age < 14) {
+        setError(t("ageMustBe14"));
+        return;
+      }
     }
 
     const contactErr = validateContact();
@@ -58,7 +103,7 @@ export function AuthModal() {
     }
 
     if (mode === "register" && !PASSWORD_REGEX.test(password)) {
-      setError("Password needs 8+ chars, 1 uppercase, 1 lowercase, 1 number & 1 special character.");
+      setError(t("passwordRequirements"));
       return;
     }
 
@@ -70,18 +115,25 @@ export function AuthModal() {
     setBusy(true);
     try {
       if (!otpSent) {
-        const data = await apiFetch("/auth/request-otp", {
+        await apiFetch("/auth/request-otp", {
           method: "POST",
           body: JSON.stringify({ ...contactPayload, purpose: mode }),
         });
         setOtpSent(true);
-        setDevOtpHint(
-          `OTP sent to your ${channel === "sms" ? "phone number" : "email"}. Please check your device.`
-        );
+        setDevOtpHint(t(channel === "sms" ? "otpSentPhone" : "otpSentEmail"));
       } else if (mode === "register") {
         const data = await apiFetch("/auth/register", {
           method: "POST",
-          body: JSON.stringify({ ...contactPayload, name, password, role, otp }),
+          body: JSON.stringify({
+            ...contactPayload,
+            name: name.trim(),
+            dob,
+            phone: phone.trim(),
+            preferred_language: preferredLanguage,
+            password,
+            role,
+            otp,
+          }),
         });
         loginSuccess(data.token, data.user);
       } else {
@@ -130,15 +182,15 @@ export function AuthModal() {
             </div>
             <div>
               <h2 className="text-lg font-bold text-stone-900">
-                {mode === "login" ? "Verify & Sign In" : "Verify & Create Account"}
+                {mode === "login" ? t("verifySignIn") : t("verifyCreateAccount")}
               </h2>
-              <p className="text-xs text-stone-500">Choose Phone (SMS) or Email for OTP verification</p>
+              <p className="text-xs text-stone-500">{t("chooseOtpSubtitle")}</p>
             </div>
           </div>
           <button
             onClick={closeAuthModal}
             className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-100"
-            aria-label="Close modal"
+            aria-label={t("closeModal")}
           >
             <X className="w-5 h-5" />
           </button>
@@ -153,7 +205,7 @@ export function AuthModal() {
               mode === "login" ? "bg-white text-green-800 shadow-sm" : "text-stone-600"
             }`}
           >
-            Login
+            {t("loginTab")}
           </button>
           <button
             type="button"
@@ -162,7 +214,7 @@ export function AuthModal() {
               mode === "register" ? "bg-white text-green-800 shadow-sm" : "text-stone-600"
             }`}
           >
-            Register
+            {t("registerTab")}
           </button>
         </div>
 
@@ -177,7 +229,7 @@ export function AuthModal() {
                 : "border-stone-300 text-stone-600"
             }`}
           >
-            <Phone className="w-3.5 h-3.5" /> Phone (SMS OTP)
+            <Phone className="w-3.5 h-3.5" /> {t("phoneOtpOption")}
           </button>
           <button
             type="button"
@@ -188,7 +240,7 @@ export function AuthModal() {
                 : "border-stone-300 text-stone-600"
             }`}
           >
-            <Mail className="w-3.5 h-3.5" /> Email (Email OTP)
+            <Mail className="w-3.5 h-3.5" /> {t("emailOtpOption")}
           </button>
         </div>
 
@@ -207,7 +259,7 @@ export function AuthModal() {
           {mode === "register" && (
             <>
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Full Name</label>
+                <label className="block text-xs font-medium text-stone-700 mb-1">{t("fullName")}</label>
                 <div className="relative">
                   <User className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
                   <input
@@ -215,20 +267,36 @@ export function AuthModal() {
                     required
                     disabled={otpSent}
                     value={name}
-                    onChange={(e) => setName(e.target.value.replace(/[^A-Za-z\s]/g, ""))}
-                    placeholder="e.g. Ramesh Patil"
+                    onChange={(e) => setName(e.target.value.replace(/[^\p{L}\p{M}\s]/gu, ""))}
+                    placeholder={t("nameExample")}
                     className="w-full pl-9 pr-3 py-2.5 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-600 disabled:bg-stone-100"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1">Role</label>
+                <label className="block text-xs font-medium text-stone-700 mb-1">{t("dob")} ({t("registrationAgeHint")})</label>
+                <div className="relative">
+                  <Calendar className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
+                  <input
+                    type="date"
+                    required
+                    disabled={otpSent}
+                    max={maxDob14}
+                    value={dob}
+                    onChange={(e) => setDob(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2.5 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-600 disabled:bg-stone-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-stone-700 mb-1">{t("roleLabel")}</label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { id: "farmer", label: "Farmer" },
-                    { id: "labourer", label: "Labourer" },
-                    { id: "owner", label: "Machine Owner" },
+                    { id: "farmer", label: t("roleFarmer") },
+                    { id: "labourer", label: t("roleLabourer") },
+                    { id: "owner", label: t("roleOwner") },
                   ].map((r) => (
                     <button
                       key={r.id}
@@ -246,29 +314,66 @@ export function AuthModal() {
                   ))}
                 </div>
               </div>
+
+              {/* Private Information Section */}
+              <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2.5">
+                <p className="text-xs font-bold text-stone-700 flex items-center gap-1">
+                  <Lock className="w-3.5 h-3.5 text-amber-600" /> {t("privateInformation")}
+                </p>
+                <div>
+                  <label className="block text-xs font-medium text-stone-600 mb-1">{t("phoneLabel")}</label>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    required
+                    disabled={otpSent}
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                    placeholder={t("phoneExample")}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm bg-white disabled:bg-stone-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-600 mb-1">{t("preferredLanguage")}</label>
+                  <select
+                    disabled={otpSent}
+                    value={preferredLanguage}
+                    onChange={(e) => handleLangChange(e.target.value)}
+                    className="w-full px-3 py-2 border border-stone-300 rounded-xl text-sm bg-white disabled:bg-stone-100"
+                  >
+                    <option value="en">English</option>
+                    <option value="hi">हिंदी (Hindi)</option>
+                    <option value="mr">मराठी (Marathi)</option>
+                  </select>
+                </div>
+              </div>
             </>
           )}
 
-          {channel === "sms" ? (
+          {mode === "login" && channel === "sms" && (
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Phone Number (10 digits)</label>
+              <label className="block text-xs font-medium text-stone-700 mb-1">{t("phoneLabel")}</label>
               <div className="relative">
                 <Phone className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
                 <input
                   type="tel"
+                  inputMode="numeric"
                   required
                   disabled={otpSent}
                   maxLength={10}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
-                  placeholder="e.g. 9000000001"
+                  placeholder="9000000001"
                   className="w-full pl-9 pr-3 py-2.5 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-600 disabled:bg-stone-100"
                 />
               </div>
             </div>
-          ) : (
+          )}
+
+          {channel === "email" && (
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Email Address</label>
+              <label className="block text-xs font-medium text-stone-700 mb-1">{t("emailLabel")}</label>
               <div className="relative">
                 <Mail className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
                 <input
@@ -277,7 +382,7 @@ export function AuthModal() {
                   disabled={otpSent}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="e.g. ramesh@example.com"
+                  placeholder={t("emailExample")}
                   className="w-full pl-9 pr-3 py-2.5 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-600 disabled:bg-stone-100"
                 />
               </div>
@@ -286,7 +391,7 @@ export function AuthModal() {
 
           {mode === "register" && (
             <div>
-              <label className="block text-xs font-medium text-stone-700 mb-1">Password</label>
+              <label className="block text-xs font-medium text-stone-700 mb-1">{t("passwordLabel")}</label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
                 <input
@@ -295,7 +400,7 @@ export function AuthModal() {
                   disabled={otpSent}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Min 8 chars, A-Z, a-z, 0-9, @#$..."
+                  placeholder={t("passwordExample")}
                   className="w-full pl-9 pr-3 py-2.5 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-600 disabled:bg-stone-100"
                 />
               </div>
@@ -305,9 +410,9 @@ export function AuthModal() {
           {otpSent && (
             <div>
               <div className="flex justify-between items-center mb-1">
-                <label className="block text-xs font-medium text-stone-700">Enter 6-digit OTP</label>
+                <label className="block text-xs font-medium text-stone-700">{t("enterOtpLabel")}</label>
                 <button type="button" onClick={resetOtp} className="text-xs text-green-700 hover:underline">
-                  Change {channel === "sms" ? "Phone" : "Email"}
+                  {t("changeBtn")}
                 </button>
               </div>
               <div className="relative">
@@ -318,7 +423,7 @@ export function AuthModal() {
                   maxLength={6}
                   value={otp}
                   onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="123456"
+                  placeholder={t("otpExample")}
                   className="w-full pl-9 pr-3 py-2.5 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-green-600"
                 />
               </div>
@@ -331,24 +436,26 @@ export function AuthModal() {
             className="w-full py-3 rounded-xl bg-green-700 hover:bg-green-800 text-white font-semibold text-sm transition disabled:opacity-50"
           >
             {busy
-              ? "Please wait..."
+              ? t("pleaseWait")
               : !otpSent
-              ? `Send OTP via ${channel === "sms" ? "SMS" : "Email"}`
+              ? channel === "sms"
+                ? t("sendOtpSms")
+                : t("sendOtpEmail")
               : mode === "register"
-              ? "Verify OTP & Create Account"
-              : "Verify OTP & Sign In"}
+              ? t("verifyCreateBtn")
+              : t("verifySignInBtn")}
           </button>
         </form>
 
         {mode === "login" && (
           <div className="mt-4 pt-3 border-t border-stone-200 text-xs text-stone-500">
-            <p className="font-semibold text-stone-700 mb-1">Quick Demo Sign-In:</p>
+            <p className="font-semibold text-stone-700 mb-1">{t("quickDemoSignIn")}</p>
             <div className="flex flex-wrap gap-1.5">
               {[
-                { label: "Farmer", phone: "9000000001" },
-                { label: "Labourer", phone: "9000000002" },
-                { label: "Owner", phone: "9000000004" },
-                { label: "Admin", phone: "9000000000" },
+                { label: t("roleFarmer"), phone: "9000000001" },
+                { label: t("roleLabourer"), phone: "9000000002" },
+                { label: t("roleOwner"), phone: "9000000004" },
+                { label: t("adminRole"), phone: "9000000000" },
               ].map((d) => (
                 <button
                   key={d.phone}

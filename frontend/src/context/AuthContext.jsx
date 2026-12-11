@@ -1,12 +1,22 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { apiFetch } from "../api/client";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const { i18n } = useTranslation();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState("login");
+
+  const applyUserLanguage = (u) => {
+    if (u?.preferred_language) {
+      i18n.changeLanguage(u.preferred_language);
+      localStorage.setItem("agromate_lang", u.preferred_language);
+    }
+  };
 
   const refreshUser = async () => {
     const token = localStorage.getItem("agromate_token");
@@ -18,6 +28,7 @@ export function AuthProvider({ children }) {
     try {
       const data = await apiFetch("/auth/me");
       setUser(data.user);
+      applyUserLanguage(data.user);
     } catch {
       localStorage.removeItem("agromate_token");
       setUser(null);
@@ -33,6 +44,7 @@ export function AuthProvider({ children }) {
   const loginSuccess = (token, userData) => {
     localStorage.setItem("agromate_token", token);
     setUser(userData);
+    applyUserLanguage(userData);
     setAuthModalOpen(false);
   };
 
@@ -47,7 +59,11 @@ export function AuthProvider({ children }) {
         user,
         loading,
         authModalOpen,
-        openAuthModal: () => setAuthModalOpen(true),
+        authModalMode,
+        openAuthModal: (mode = "login") => {
+          setAuthModalMode(mode);
+          setAuthModalOpen(true);
+        },
         closeAuthModal: () => setAuthModalOpen(false),
         loginSuccess,
         logout,

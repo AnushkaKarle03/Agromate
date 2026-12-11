@@ -36,6 +36,20 @@ router.post("/", authenticate, requireRole("farmer"), requireVerified, async (re
     if (!provider_id || !booking_type || !booking_date) {
       return res.status(400).json({ error: "provider_id, booking_type, and booking_date are required" });
     }
+    if (booking_type === "labourer") {
+      const availability = await pool.query(
+        "SELECT availability_dates FROM labourer_profiles WHERE user_id = $1",
+        [provider_id]
+      );
+      const availableDates = (availability.rows[0]?.availability_dates || []).map((date) =>
+        date instanceof Date
+          ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
+          : String(date).slice(0, 10)
+      );
+      if (availableDates.length && !availableDates.includes(booking_date)) {
+        return res.status(409).json({ error: "Labourer is not available on this date" });
+      }
+    }
 
     // Check if already booked on that date
     const conflictQuery =

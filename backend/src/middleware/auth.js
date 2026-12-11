@@ -20,7 +20,7 @@ export async function authenticate(req, res, next) {
   try {
     const payload = jwt.verify(token, JWT_SECRET);
     const { rows } = await pool.query(
-      "SELECT id, name, phone, role, is_verified, is_suspended, preferred_language, profile_photo_url, id_document_url FROM users WHERE id = $1",
+      "SELECT id, name, phone, email, role, roles, is_verified, is_suspended, preferred_language, profile_photo_url, address, farm_address, latitude, longitude, dob, gender FROM users WHERE id = $1",
       [payload.userId]
     );
     if (!rows.length) {
@@ -36,9 +36,13 @@ export async function authenticate(req, res, next) {
   }
 }
 
-export function requireRole(...roles) {
+export function requireRole(...allowedRoles) {
   return (req, res, next) => {
-    if (!req.user || !roles.includes(req.user.role)) {
+    const userRoles = Array.isArray(req.user?.roles) && req.user.roles.length ? req.user.roles : [req.user?.role];
+    const hasRole =
+      req.user &&
+      (allowedRoles.includes(req.user.role) || userRoles.some((r) => allowedRoles.includes(r)));
+    if (!hasRole) {
       return res.status(403).json({ error: "Forbidden: insufficient role" });
     }
     next();

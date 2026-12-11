@@ -166,7 +166,7 @@ describe("Phone/Email OTP Verification & Registration Validation", () => {
     expect(verifyRes.body.token).toBeTruthy();
   });
 
-  it("blocks unverified user from posting a job (403)", async () => {
+  it("allows OTP-verified registered user to post a job immediately (201)", async () => {
     const res = await request(app)
       .post("/api/jobs")
       .set("Authorization", `Bearer ${smsToken}`)
@@ -176,6 +176,6 @@ describe("Phone/Email OTP Verification & Registration Validation", () => {
         wage_offered: 500,
         work_date: "2026-12-10",
       });
-    expect(res.statusCode).toBe(403);
+    expect(res.statusCode).toBe(201);
   });
 });

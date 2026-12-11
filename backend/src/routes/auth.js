@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import pool from "../db/pool.js";
 import { authenticate, signToken } from "../middleware/auth.js";
 import { sendOtp } from "../services/otpSender.js";
+import { normalizeCoordinates } from "../utils/location.js";
 
 const router = Router();
 const ALLOWED_ROLES = ["farmer", "labourer", "owner"];
@@ -10,7 +11,7 @@ const ALLOWED_ROLES = ["farmer", "labourer", "owner"];
 const PHONE_REGEX = /^\d{10}$/;
 const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const NAME_REGEX = /^[A-Za-z\s]{2,120}$/;
+const NAME_REGEX = /^[\p{L}\p{M}\s]{2,120}$/u;
 
 function resolveContact({ channel, phone, email }) {
   const chosen = channel || (email && !phone ? "email" : "sms");
@@ -106,12 +107,21 @@ router.post("/request-otp", async (req, res, next) => {
 
 router.post("/register", async (req, res, next) => {
   try {
-    const { name, password, role, otp, preferred_language } = req.body;
+    const { name, password, role, otp, preferred_language, dob, phone, email } = req.body;
     if (!name || !password || !role || !otp) {
       return res.status(400).json({ error: "name, password, role, and otp are required" });
     }
     if (!NAME_REGEX.test(String(name).trim())) {
       return res.status(400).json({ error: "Name must contain only letters and spaces (min 2 characters)" });
+    }
+    if (dob !== undefined && dob !== null && dob !== "") {
+      const age = calculateAge(dob);
+      if (age === null || age < 14) {
+        return res.status(400).json({ error: "Age must be at least 14 years old" });
+      }
+    }
+    if (phone !== undefined && phone !== null && phone !== "" && !PHONE_REGEX.test(String(phone).trim())) {
+      return res.status(400).json({ error: "Phone number must be exactly 10 digits" });
     }
     const contact = resolveContact(req.body);
     if (contact.error) {
@@ -139,16 +149,16 @@ router.post("/register", async (req, res, next) => {
     }
 
     const passwordHash = await bcrypt.hash(password, 10);
-    const phoneVal = contact.channel === "sms" ? contact.target : null;
-    const emailVal = contact.channel === "email" ? contact.target : null;
+    const phoneVal = contact.channel === "sms" ? contact.target : (phone ? String(phone).trim() : null);
+    const emailVal = contact.channel === "email" ? contact.target : (email ? String(email).trim().toLowerCase() : null);
 
     const { rows } = await pool.query(
-      `INSERT INTO users (name, phone, email, password_hash, role, preferred_language)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, name, phone, email, role, is_verified, preferred_language, created_at`,
-      [name.trim(), phoneVal, emailVal, passwordHash, role, preferred_language || "en"]
+      `INSERT INTO users (name, phone, email, password_hash, role, roles, preferred_language, dob, is_verified)
+       VALUES ($1, $2, $3, $4, $5, $6::text[], $7, $8::date, TRUE)
+       RETURNING id, name, phone, email, role, roles, is_verified, preferred_language, dob, created_at`,
+      [name.trim(), phoneVal, emailVal, passwordHash, role, [role], preferred_language || "en", dob || null]
     );
-    const user = rows[0];
+    const user = { ...rows[0], age: calculateAge(rows[0].dob) };
     if (role === "labourer") {
       await pool.query("INSERT INTO labourer_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [user.id]);
     }
@@ -216,25 +226,202 @@ router.post("/login", async (req, res, next) => {
   }
 });
 
+function calculateAge(dob) {
+  if (!dob) return null;
+  const birth = new Date(dob);
+  if (Number.isNaN(birth.getTime())) return null;
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const m = today.getMonth() - birth.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
+    age--;
+  }
+  return age >= 0 ? age : null;
+}
+
 router.get("/me", authenticate, (req, res) => {
-  res.json({ user: req.user });
+  res.json({ user: { ...req.user, age: calculateAge(req.user.dob) } });
 });
 
 router.patch("/profile", authenticate, async (req, res, next) => {
   try {
-    const { name, preferred_language, profile_photo_url, id_document_url } = req.body;
+    const {
+      name,
+      phone,
+      email,
+      preferred_language,
+      profile_photo_url,
+      role,
+      roles,
+      address,
+      farm_address,
+      latitude,
+      longitude,
+      dob,
+      gender,
+    } = req.body;
+    let coordinates;
+    try {
+      coordinates = normalizeCoordinates(latitude, longitude);
+    } catch (err) {
+      return res.status(err.status || 400).json({ error: err.message });
+    }
+
+    if (name !== undefined && !NAME_REGEX.test(String(name).trim())) {
+      return res.status(400).json({ error: "Name must contain only letters and spaces (min 2 characters)" });
+    }
+    if (phone !== undefined) {
+      if (!phone || !PHONE_REGEX.test(String(phone).trim())) {
+        return res.status(400).json({ error: "Phone number is required and must be exactly 10 digits" });
+      }
+    }
+    if (email !== undefined && email !== null && email !== "" && !EMAIL_REGEX.test(String(email).trim())) {
+      return res.status(400).json({ error: "Invalid email format" });
+    }
+    if (dob !== undefined && dob !== null && dob !== "") {
+      const age = calculateAge(dob);
+      if (age === null || age < 14) {
+        return res.status(400).json({ error: "Age must be at least 14 years old" });
+      }
+    }
+    if (role !== undefined && req.user.role !== "admin" && !ALLOWED_ROLES.includes(role)) {
+      return res.status(400).json({ error: "role must be farmer, labourer, or owner" });
+    }
+    if (roles !== undefined && req.user.role !== "admin") {
+      if (!Array.isArray(roles) || roles.length === 0 || !roles.every((r) => ALLOWED_ROLES.includes(r))) {
+        return res.status(400).json({ error: "roles must be a non-empty array of farmer, labourer, or owner" });
+      }
+    }
+
+    const cleanName = name !== undefined ? name.trim() : null;
+    const cleanPhone = phone !== undefined ? (phone ? String(phone).trim() : null) : undefined;
+    const cleanEmail = email !== undefined ? (email ? String(email).trim().toLowerCase() : null) : undefined;
+
+    if (cleanPhone) {
+      const dup = await pool.query("SELECT id FROM users WHERE phone = $1 AND id != $2", [cleanPhone, req.user.id]);
+      if (dup.rows.length) return res.status(409).json({ error: "Phone number already in use" });
+    }
+    if (cleanEmail) {
+      const dup = await pool.query("SELECT id FROM users WHERE email = $1 AND id != $2", [cleanEmail, req.user.id]);
+      if (dup.rows.length) return res.status(409).json({ error: "Email already in use" });
+    }
+
+    const nextRoles =
+      req.user.role === "admin"
+        ? ["admin"]
+        : Array.isArray(roles) && roles.length
+        ? [...new Set(roles)]
+        : role
+        ? [...new Set([...(req.user.roles || [req.user.role]), role])]
+        : null;
+    const nextRole =
+      req.user.role === "admin"
+        ? "admin"
+        : role || (nextRoles && !nextRoles.includes(req.user.role) ? nextRoles[0] : null);
+
     const { rows } = await pool.query(
       `UPDATE users
        SET name = COALESCE($1, name),
-           preferred_language = COALESCE($2, preferred_language),
-           profile_photo_url = COALESCE($3, profile_photo_url),
-           id_document_url = COALESCE($4, id_document_url),
+           phone = CASE WHEN $2::boolean THEN $3 ELSE phone END,
+           email = CASE WHEN $4::boolean THEN $5 ELSE email END,
+           preferred_language = COALESCE($6, preferred_language),
+           profile_photo_url = COALESCE($7, profile_photo_url),
+           role = COALESCE($8, role),
+           roles = COALESCE($9::text[], roles),
+           address = COALESCE($10, address),
+           farm_address = COALESCE($11, farm_address),
+           latitude = COALESCE($12, latitude),
+           longitude = COALESCE($13, longitude),
+           dob = COALESCE($14::date, dob),
+           gender = COALESCE($15, gender),
            updated_at = NOW()
-       WHERE id = $5
-       RETURNING id, name, phone, email, role, is_verified, preferred_language, profile_photo_url, id_document_url`,
-      [name, preferred_language, profile_photo_url, id_document_url, req.user.id]
+       WHERE id = $16
+       RETURNING id, name, phone, email, role, roles, is_verified, preferred_language, profile_photo_url, address, farm_address, latitude, longitude, dob, gender`,
+      [
+        cleanName,
+        cleanPhone !== undefined,
+        cleanPhone ?? null,
+        cleanEmail !== undefined,
+        cleanEmail ?? null,
+        preferred_language || null,
+        profile_photo_url ?? null,
+        nextRole,
+        nextRoles,
+        address ?? null,
+        farm_address ?? null,
+        coordinates.latitude,
+        coordinates.longitude,
+        dob || null,
+        gender ?? null,
+        req.user.id,
+      ]
     );
-    res.json({ user: rows[0] });
+
+    const updated = rows[0];
+    if ((updated.roles || [updated.role]).includes("labourer")) {
+      await pool.query("INSERT INTO labourer_profiles (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [updated.id]);
+    }
+    res.json({ user: { ...updated, age: calculateAge(updated.dob) } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/users/:id/public", async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, name, phone, role, roles, preferred_language, is_verified, profile_photo_url, address, farm_address, dob, gender
+       FROM users
+       WHERE id = $1 AND is_suspended = FALSE`,
+      [req.params.id]
+    );
+    if (!rows.length) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    const u = rows[0];
+    const userRoles = [...new Set([...(Array.isArray(u.roles) ? u.roles : []), u.role].filter(Boolean))];
+    const publicProfile = {
+      id: u.id,
+      name: u.name,
+      phone: u.phone,
+      role: u.role,
+      roles: userRoles,
+      preferred_language: u.preferred_language,
+      is_verified: u.is_verified,
+      profile_photo_url: u.profile_photo_url,
+      address: u.address,
+      farm_address: u.farm_address,
+      gender: u.gender,
+      age: calculateAge(u.dob),
+    };
+
+    if (userRoles.includes("labourer")) {
+      const lp = await pool.query(
+        `SELECT skills, experience_years, daily_wage, availability_dates,
+                village, district, avg_rating, rating_count
+         FROM labourer_profiles WHERE user_id = $1`,
+        [u.id]
+      );
+      publicProfile.labourer_profile = lp.rows[0]
+        ? {
+            ...lp.rows[0],
+            availability_dates: (lp.rows[0].availability_dates || []).map((date) =>
+              date instanceof Date
+                ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
+                : String(date).slice(0, 10)
+            ),
+          }
+        : null;
+    }
+    if (userRoles.includes("owner")) {
+      const mach = await pool.query(
+        "SELECT id, title, category, price_per_day, with_operator_option, village, district, avg_rating FROM machinery WHERE owner_id = $1 ORDER BY created_at DESC",
+        [u.id]
+      );
+      publicProfile.machinery = mach.rows;
+    }
+
+    res.json({ profile: publicProfile });
   } catch (err) {
     next(err);
   }

@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { Navbar } from "./components/Navbar";
 import { AuthModal } from "./components/AuthModal";
 import { OverviewPage } from "./components/OverviewPage";
 import { MarketplacePage } from "./components/MarketplacePage";
+import { NotificationsPage } from "./components/NotificationsPage";
 import { BookingsPage } from "./components/BookingsPage";
 import { ProfilePage } from "./components/ProfilePage";
 import { AdminPage } from "./components/AdminPage";
@@ -14,10 +15,22 @@ function Shell() {
   const { user, authModalOpen } = useAuth();
   const [activeTab, setActiveTab] = useState("overview");
 
+  useEffect(() => {
+    if (user && user.role !== "admin" && !user.dob && !user.address && !user.gender) {
+      setActiveTab("profile");
+    }
+  }, [user?.id]);
+
   const tabs = [
     { id: "overview", label: t("overview") },
     { id: "marketplace", label: `${t("findLabour")} / ${t("jobs")}` },
-    ...(user ? [{ id: "bookings", label: t("bookings") }, { id: "profile", label: t("myProfile") }] : []),
+    ...(user
+      ? [
+          { id: "notifications", label: t("notificationsTitle") },
+          { id: "bookings", label: t("bookings") },
+          { id: "profile", label: t("myProfile") },
+        ]
+      : []),
     ...(user?.role === "admin" ? [{ id: "admin", label: t("adminPanel") }] : []),
   ];
 
@@ -49,13 +62,14 @@ function Shell() {
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
           {activeTab === "overview" && <OverviewPage setActiveTab={setActiveTab} />}
           {activeTab === "marketplace" && <MarketplacePage />}
+          {activeTab === "notifications" && user && <NotificationsPage />}
           {activeTab === "bookings" && user && <BookingsPage />}
           {activeTab === "profile" && user && <ProfilePage />}
           {activeTab === "admin" && user?.role === "admin" && <AdminPage />}
         </main>
 
         <footer className="bg-stone-900 text-stone-400 text-xs text-center py-4">
-          AgroMate v1.0 • Built for Farmers, Labourers & Machinery Owners
+          {t("footerText")}
         </footer>
       </div>
 

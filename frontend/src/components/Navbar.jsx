@@ -6,19 +6,52 @@ import { apiFetch } from "../api/client";
 
 export function Navbar({ activeTab, setActiveTab }) {
   const { t, i18n } = useTranslation();
-  const { user, openAuthModal, logout } = useAuth();
+  const { user, openAuthModal, logout, refreshUser } = useAuth();
   const [notifications, setNotifications] = useState([]);
-  const [bellOpen, setBellOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
+  const [usingCachedData, setUsingCachedData] = useState(false);
+  const [slowNetwork, setSlowNetwork] = useState(
+    ["slow-2g", "2g", "3g"].includes(navigator.connection?.effectiveType) || Boolean(navigator.connection?.saveData)
+  );
+  const [installPrompt, setInstallPrompt] = useState(null);
 
   useEffect(() => {
     const onOnline = () => setIsOffline(false);
     const onOffline = () => setIsOffline(true);
+    const onCachedData = () => setUsingCachedData(true);
+    const onApiSuccess = () => {
+      setUsingCachedData(false);
+      setSlowNetwork(false);
+    };
+    const onSlowNetwork = (event) => setSlowNetwork(event.detail?.slow ?? true);
+    const onInstallPrompt = (event) => {
+      event.preventDefault();
+      setInstallPrompt(event);
+    };
+    const onAppInstalled = () => setInstallPrompt(null);
+    const connection = navigator.connection;
+    const onConnectionChange = () => {
+      setSlowNetwork(
+        ["slow-2g", "2g", "3g"].includes(connection?.effectiveType) || Boolean(connection?.saveData)
+      );
+    };
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener("agromate:cached-data", onCachedData);
+    window.addEventListener("agromate:api-success", onApiSuccess);
+    window.addEventListener("agromate:slow-network-change", onSlowNetwork);
+    window.addEventListener("beforeinstallprompt", onInstallPrompt);
+    window.addEventListener("appinstalled", onAppInstalled);
+    connection?.addEventListener?.("change", onConnectionChange);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("agromate:cached-data", onCachedData);
+      window.removeEventListener("agromate:api-success", onApiSuccess);
+      window.removeEventListener("agromate:slow-network-change", onSlowNetwork);
+      window.removeEventListener("beforeinstallprompt", onInstallPrompt);
+      window.removeEventListener("appinstalled", onAppInstalled);
+      connection?.removeEventListener?.("change", onConnectionChange);
     };
   }, []);
 
@@ -32,16 +65,50 @@ export function Navbar({ activeTab, setActiveTab }) {
       .catch(() => {});
   }, [user, activeTab]);
 
+  useEffect(() => {
+    const onNotificationRead = (event) => {
+      setNotifications((current) =>
+        current.map((notification) =>
+          notification.id === event.detail?.id ? { ...notification, is_read: true } : notification
+        )
+      );
+    };
+    window.addEventListener("agromate:notification-read", onNotificationRead);
+    return () => window.removeEventListener("agromate:notification-read", onNotificationRead);
+  }, []);
+
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
-  const markRead = async (id) => {
-    await apiFetch(`/notifications/${id}/read`, { method: "PATCH" }).catch(() => {});
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
-  };
-
-  const changeLang = (lang) => {
+  const changeLang = async (lang) => {
     i18n.changeLanguage(lang);
     localStorage.setItem("agromate_lang", lang);
+    if (user) {
+      await apiFetch("/auth/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ preferred_language: lang }),
+      }).catch(() => {});
+      await refreshUser();
+    }
+  };
+
+  const switchRole = async (newRole) => {
+    if (!user) return;
+    await apiFetch("/auth/profile", {
+      method: "PATCH",
+      body: JSON.stringify({ role: newRole }),
+    }).catch(() => {});
+    await refreshUser();
+  };
+
+  const installApp = async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      await installPrompt.userChoice;
+      setInstallPrompt(null);
+    } catch (error) {
+      console.error("AgroMate installation prompt could not be opened.", error);
+    }
   };
 
   return (
@@ -49,6 +116,16 @@ export function Navbar({ activeTab, setActiveTab }) {
       {isOffline && (
         <div className="bg-amber-500 text-stone-950 text-xs font-semibold text-center py-1 px-4">
           {t("offlineBanner")}
+        </div>
+      )}
+      {!isOffline && slowNetwork && (
+        <div role="status" className="bg-amber-200 text-stone-950 text-xs font-semibold text-center py-1 px-4">
+          {t("slowNetworkBanner")}
+        </div>
+      )}
+      {usingCachedData && !isOffline && (
+        <div role="status" className="bg-sky-100 text-sky-950 text-xs font-semibold text-center py-1 px-4">
+          {t("cachedDataBanner")}
         </div>
       )}
       {user && !user.is_verified && user.role !== "admin" && (
@@ -73,6 +150,15 @@ export function Navbar({ activeTab, setActiveTab }) {
         </button>
 
         <div className="flex items-center gap-2 sm:gap-3">
+          {installPrompt && (
+            <button
+              type="button"
+              onClick={installApp}
+              className="px-3 py-1.5 rounded-lg bg-amber-400 text-green-950 text-xs font-bold"
+            >
+              {t("installApp")}
+            </button>
+          )}
           {/* Language Switcher */}
           <div className="flex items-center gap-1 bg-green-900/70 rounded-lg px-2 py-1 text-xs">
             <Globe className="w-3.5 h-3.5 text-green-200" />
@@ -80,7 +166,7 @@ export function Navbar({ activeTab, setActiveTab }) {
               value={i18n.language}
               onChange={(e) => changeLang(e.target.value)}
               className="bg-transparent text-white focus:outline-none cursor-pointer"
-              aria-label="Language"
+              aria-label={t("languageLabel")}
             >
               <option value="en" className="text-stone-900">English</option>
               <option value="hi" className="text-stone-900">हिंदी</option>
@@ -93,9 +179,11 @@ export function Navbar({ activeTab, setActiveTab }) {
               {/* Notifications */}
               <div className="relative">
                 <button
-                  onClick={() => setBellOpen(!bellOpen)}
+                  type="button"
+                  onClick={() => setActiveTab("notifications")}
                   className="relative p-2 rounded-lg bg-green-700 hover:bg-green-600"
-                  aria-label="Notifications"
+                  aria-label={t("notificationsLabel")}
+                  aria-current={activeTab === "notifications" ? "page" : undefined}
                 >
                   <Bell className="w-4 h-4" />
                   {unreadCount > 0 && (
@@ -104,43 +192,26 @@ export function Navbar({ activeTab, setActiveTab }) {
                     </span>
                   )}
                 </button>
-                {bellOpen && (
-                  <div className="absolute right-0 mt-2 w-80 bg-white text-stone-800 rounded-xl shadow-xl border border-stone-200 p-3 z-50">
-                    <div className="font-bold text-sm mb-2 flex justify-between">
-                      <span>Notifications</span>
-                      <button onClick={() => setBellOpen(false)} className="text-xs text-stone-400">
-                        Close
-                      </button>
-                    </div>
-                    {notifications.length === 0 ? (
-                      <p className="text-xs text-stone-500 py-3 text-center">No notifications yet.</p>
-                    ) : (
-                      <div className="max-h-64 overflow-y-auto space-y-2">
-                        {notifications.map((n) => (
-                          <div
-                            key={n.id}
-                            onClick={() => markRead(n.id)}
-                            className={`p-2 rounded-lg text-xs cursor-pointer border ${
-                              n.is_read ? "bg-stone-50 border-stone-100" : "bg-green-50 border-green-200 font-medium"
-                            }`}
-                          >
-                            <p>{n.message}</p>
-                            <span className="text-[10px] text-stone-400">
-                              {new Date(n.created_at).toLocaleString()}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
 
               <div className="hidden md:flex items-center gap-1.5 bg-green-900/60 px-3 py-1.5 rounded-lg text-xs">
                 <span className="font-semibold">{user.name}</span>
-                <span className="px-1.5 py-0.5 rounded bg-amber-400 text-green-950 font-bold uppercase text-[10px]">
-                  {user.role}
-                </span>
+                {Array.isArray(user.roles) && user.roles.length > 1 ? (
+                  <select
+                    value={user.role}
+                    onChange={(e) => switchRole(e.target.value)}
+                    className="px-1.5 py-0.5 rounded bg-amber-400 text-green-950 font-bold uppercase text-[10px] cursor-pointer"
+                    aria-label={t("switchActiveRole")}
+                  >
+                    {user.roles.map((r) => (
+                      <option key={r} value={r}>{t(`role${r[0].toUpperCase()}${r.slice(1)}`, { defaultValue: r })}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-400 text-green-950 font-bold uppercase text-[10px]">
+                    {t(`role${user.role[0].toUpperCase()}${user.role.slice(1)}`, { defaultValue: user.role })}
+                  </span>
+                )}
                 {user.is_verified && <CheckCircle2 className="w-3.5 h-3.5 text-green-300" />}
               </div>
 
@@ -153,12 +224,20 @@ export function Navbar({ activeTab, setActiveTab }) {
               </button>
             </>
           ) : (
-            <button
-              onClick={openAuthModal}
-              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-green-950 font-bold text-xs sm:text-sm shadow"
-            >
-              {t("loginRegister")}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => openAuthModal("login")}
+                className="px-3 py-2 rounded-xl bg-green-700 hover:bg-green-600 text-white font-semibold text-xs sm:text-sm border border-green-500"
+              >
+                {t("loginTab")}
+              </button>
+              <button
+                onClick={() => openAuthModal("register")}
+                className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-green-950 font-bold text-xs sm:text-sm shadow"
+              >
+                {t("registerTab")}
+              </button>
+            </div>
           )}
         </div>
       </div>

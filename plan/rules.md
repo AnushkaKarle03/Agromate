@@ -25,7 +25,6 @@ plan/
 - **reports/** stores *backward-looking* documents (what was done, results, learnings).
 - A report's NNN **must match** the plan it implements (e.g., `PLAN-001` → `REPORT-001`).
 - `current_state_report.md` is a living document updated whenever a major audit is performed.
-
 ---
 
 ## 2. Naming conventions

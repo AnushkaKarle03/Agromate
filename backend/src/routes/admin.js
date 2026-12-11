@@ -9,7 +9,7 @@ router.use(authenticate, requireRole("admin"), requireVerified);
 router.get("/verifications", async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, name, phone, role, is_verified, is_suspended, rejection_reason, id_document_url, created_at
+      `SELECT id, name, phone, role, is_verified, is_suspended, rejection_reason, created_at
        FROM users
        WHERE role != 'admin'
        ORDER BY is_verified ASC, created_at DESC`
