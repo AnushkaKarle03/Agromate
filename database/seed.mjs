@@ -5,32 +5,43 @@ const require = createRequire(new URL("../backend/package.json", import.meta.url
 const bcrypt = require("bcryptjs");
 
 async function seed() {
-  console.log("Seeding AgroMate demo data...");
-  const passHash = await bcrypt.hash("Demo@123", 10);
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Demo seeding is disabled in production.");
+  }
+  if (process.env.AGROMATE_ALLOW_DEMO_SEED !== "true") {
+    throw new Error("Set AGROMATE_ALLOW_DEMO_SEED=true to explicitly enable local demo seeding.");
+  }
+  const demoPassword = process.env.DEMO_PASSWORD;
+  if (!demoPassword || !/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{12,}$/.test(demoPassword)) {
+    throw new Error("DEMO_PASSWORD must be at least 12 characters with upper/lowercase, a number, and a symbol.");
+  }
+  console.log("Seeding local AgroMate demo data...");
+  const passHash = await bcrypt.hash(demoPassword, 12);
 
   const demoUsers = [
     { name: "Ramesh Patil (Farmer)", phone: "9000000001", role: "farmer", is_verified: true },
     { name: "Suresh Jadhav (Labourer)", phone: "9000000002", role: "labourer", is_verified: true },
     { name: "Anita Shinde (Labourer)", phone: "9000000003", role: "labourer", is_verified: true },
     { name: "Vikram Deshmukh (Owner)", phone: "9000000004", role: "owner", is_verified: true },
-    { name: "Admin AgroMate", phone: "9000000000", role: "admin", is_verified: true },
     { name: "Kiran Pawar (Pending)", phone: "9000000005", role: "labourer", is_verified: false },
   ];
 
   const userMap = {};
   for (const u of demoUsers) {
-    const { rows } = await pool.query(
+    let { rows } = await pool.query(
       `INSERT INTO users (name, phone, password_hash, role, roles, is_verified)
        VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (phone) DO UPDATE SET
-         name = EXCLUDED.name,
-         password_hash = EXCLUDED.password_hash,
-         role = EXCLUDED.role,
-         roles = EXCLUDED.roles,
-         is_verified = EXCLUDED.is_verified
+       ON CONFLICT (phone) DO NOTHING
        RETURNING id, phone, role`,
       [u.name, u.phone, passHash, u.role, [u.role], u.is_verified]
     );
+    if (!rows.length) {
+      const existing = await pool.query("SELECT id, phone, role FROM users WHERE phone = $1", [u.phone]);
+      if (!existing.rows.length || existing.rows[0].role !== u.role) {
+        throw new Error(`Demo account ${u.phone} conflicts with an existing user; no existing account was changed.`);
+      }
+      rows = existing.rows;
+    }
     userMap[u.phone] = rows[0];
   }
 
@@ -69,12 +80,7 @@ async function seed() {
     );
   }
 
-  console.log("\n✅ Demo Credentials (Password for all: Demo@123):");
-  console.log("  Farmer:          9000000001");
-  console.log("  Labourer:        9000000002");
-  console.log("  Machinery Owner: 9000000004");
-  console.log("  Admin:           9000000000");
-  console.log("  Pending User:    9000000005\n");
+  console.log("Demo data is ready. Seeded users use the local DEMO_PASSWORD setting.");
 }
 
 seed()

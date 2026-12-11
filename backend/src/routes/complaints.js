@@ -8,9 +8,16 @@ router.use(authenticate);
 router.post("/", async (req, res, next) => {
   try {
     const { booking_id, category, description } = req.body;
-    if (!booking_id || !category || !description) {
+    if (!Number.isInteger(Number(booking_id)) || Number(booking_id) <= 0 ||
+        typeof category !== "string" || !category.trim() || category.length > 50 ||
+        typeof description !== "string" || !description.trim() || description.length > 5000) {
       return res.status(400).json({ error: "booking_id, category, and description are required" });
     }
+    const booking = await pool.query(
+      "SELECT id FROM bookings WHERE id = $1 AND (farmer_id = $2 OR provider_id = $2)",
+      [booking_id, req.user.id]
+    );
+    if (!booking.rows.length) return res.status(404).json({ error: "Booking not found" });
     const { rows } = await pool.query(
       `INSERT INTO complaints (booking_id, complainant_id, category, description)
        VALUES ($1,$2,$3,$4)

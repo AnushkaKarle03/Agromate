@@ -16,10 +16,10 @@ if errorlevel 1 (
 )
 
 echo [2/3] Starting Backend Server (http://localhost:3000)...
-start "AgroMate Backend" cmd /k "cd /d %~dp0backend && npm run dev"
+start "AgroMate Backend" /D "%~dp0backend" cmd /k "npm run dev"
 
 echo [3/3] Starting Frontend Server (http://localhost:5173)...
-start "AgroMate Frontend" cmd /k "cd /d %~dp0frontend && npm run dev"
+start "AgroMate Frontend" /D "%~dp0frontend" cmd /k "npm run dev"
 
 timeout /t 3 /nobreak >nul
 start http://localhost:5173

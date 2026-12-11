@@ -1,6 +1,8 @@
 import request from "supertest";
+import jwt from "jsonwebtoken";
 import app from "./app.js";
 import pool from "./db/pool.js";
+import { getJwtSecret } from "./config.js";
 
 afterAll(async () => {
   await pool.end();
@@ -34,5 +36,21 @@ describe("AgroMate Backend Smoke Tests", () => {
   it("POST /api/jobs without auth returns 401", async () => {
     const res = await request(app).post("/api/jobs").send({ title: "Test" });
     expect(res.statusCode).toBe(401);
+  });
+
+  it("rejects malformed bearer tokens", async () => {
+    const res = await request(app).get("/api/auth/me").set("Authorization", "Bearer invalid.token.value");
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("rejects expired bearer tokens", async () => {
+    const expiredToken = jwt.sign({ userId: 1 }, getJwtSecret(), { expiresIn: "-1s" });
+    const res = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${expiredToken}`);
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("rejects cross-origin requests from unconfigured origins", async () => {
+    const res = await request(app).get("/api/health").set("Origin", "https://untrusted.example");
+    expect(res.statusCode).toBe(403);
   });
 });

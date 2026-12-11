@@ -8,23 +8,34 @@ export function OverviewPage({ setActiveTab }) {
   const { t } = useTranslation();
   const { user, openAuthModal } = useAuth();
   const [stats, setStats] = useState({ labourers: [], machinery: [], jobs: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    Promise.all([
-      apiFetch("/labourers").catch(() => ({ labourers: [] })),
-      apiFetch("/machinery").catch(() => ({ machinery: [] })),
-      apiFetch("/jobs").catch(() => ({ jobs: [] })),
+    let active = true;
+    Promise.allSettled([
+      apiFetch("/labourers"),
+      apiFetch("/machinery"),
+      apiFetch("/jobs"),
     ]).then(([l, m, j]) => {
+      if (!active) return;
+      const failures = [l, m, j].filter((result) => result.status === "rejected");
+      if (failures.length) setError(failures[0].reason?.message || "Marketplace data could not be loaded.");
       setStats({
-        labourers: l.labourers || [],
-        machinery: m.machinery || [],
-        jobs: j.jobs || [],
+        labourers: l.status === "fulfilled" ? l.value.labourers || [] : [],
+        machinery: m.status === "fulfilled" ? m.value.machinery || [] : [],
+        jobs: j.status === "fulfilled" ? j.value.jobs || [] : [],
       });
+    }).finally(() => {
+      if (active) setLoading(false);
     });
+    return () => { active = false; };
   }, []);
 
   return (
     <div className="space-y-8">
+      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {loading && <p role="status" className="text-sm text-stone-500">Loading marketplace overview…</p>}
       {/* Hero Banner */}
       <section className="rounded-3xl bg-gradient-to-br from-green-800 via-green-700 to-emerald-800 text-white p-6 sm:p-10 shadow-lg">
         <div className="max-w-3xl">

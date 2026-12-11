@@ -12,7 +12,7 @@
     "check:pwa": "node scripts/check-pwa.js"
   },
   "dependencies": {
-    "i18next": "^24.2.3",
+    "i18next": "^26.7.2",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

@@ -30,7 +30,6 @@ export function AuthProvider({ children }) {
       setUser(data.user);
       applyUserLanguage(data.user);
     } catch {
-      localStorage.removeItem("agromate_token");
       setUser(null);
     } finally {
       setLoading(false);
@@ -39,6 +38,17 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     refreshUser();
+  }, []);
+
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      localStorage.removeItem("agromate_token");
+      setUser(null);
+      setAuthModalMode("login");
+      setAuthModalOpen(true);
+    };
+    window.addEventListener("agromate:auth-expired", handleAuthExpired);
+    return () => window.removeEventListener("agromate:auth-expired", handleAuthExpired);
   }, []);
 
   const loginSuccess = (token, userData) => {

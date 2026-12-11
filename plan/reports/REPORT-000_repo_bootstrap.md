@@ -59,7 +59,7 @@ Invoke-WebRequest -Uri http://localhost:3000/api/health -UseBasicParsing
 # → {"status":"ok"}
 
 # Direct DB connection verified
-psql "postgresql://agromate_user:postgres1234@localhost:5432/agromate?sslmode=disable"
+psql "postgresql://USER:PASSWORD@localhost:5432/agromate?sslmode=disable"
 agromate=> SELECT 1;
 # → 1 row returned
 ```

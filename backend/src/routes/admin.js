@@ -24,6 +24,10 @@ router.patch("/verifications/:userId", async (req, res, next) => {
   try {
     const { userId } = req.params;
     const { is_verified, rejection_reason } = req.body;
+    if (typeof is_verified !== "boolean" ||
+        (rejection_reason != null && (typeof rejection_reason !== "string" || rejection_reason.length > 1000))) {
+      return res.status(400).json({ error: "is_verified must be a boolean and rejection_reason must be at most 1000 characters" });
+    }
     const { rows } = await pool.query(
       `UPDATE users
        SET is_verified = $1,
@@ -31,7 +35,7 @@ router.patch("/verifications/:userId", async (req, res, next) => {
            updated_at = NOW()
        WHERE id = $3 AND role != 'admin'
        RETURNING id, name, phone, role, is_verified, rejection_reason`,
-      [Boolean(is_verified), rejection_reason || null, userId]
+      [is_verified, rejection_reason?.trim() || null, userId]
     );
     if (!rows.length) {
       return res.status(404).json({ error: "User not found" });
@@ -50,9 +54,12 @@ router.patch("/users/:userId/suspend", async (req, res, next) => {
   try {
     const { userId } = req.params;
     const { is_suspended } = req.body;
+    if (typeof is_suspended !== "boolean") {
+      return res.status(400).json({ error: "is_suspended must be a boolean" });
+    }
     const { rows } = await pool.query(
       "UPDATE users SET is_suspended = $1, updated_at = NOW() WHERE id = $2 AND role != 'admin' RETURNING id, name, is_suspended",
-      [Boolean(is_suspended), userId]
+      [is_suspended, userId]
     );
     if (!rows.length) return res.status(404).json({ error: "User not found" });
     res.json({ user: rows[0] });
@@ -81,6 +88,11 @@ router.patch("/complaints/:id", async (req, res, next) => {
   try {
     const { id } = req.params;
     const { status, admin_notes, refund_payment } = req.body;
+    if ((status !== undefined && !["open", "in_review", "resolved", "dismissed"].includes(status)) ||
+        (admin_notes != null && (typeof admin_notes !== "string" || admin_notes.length > 5000)) ||
+        (refund_payment !== undefined && typeof refund_payment !== "boolean")) {
+      return res.status(400).json({ error: "Invalid complaint update" });
+    }
     const { rows } = await pool.query(
       `UPDATE complaints
        SET status = COALESCE($1, status),

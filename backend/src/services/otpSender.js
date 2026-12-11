@@ -2,7 +2,7 @@ import nodemailer from "nodemailer";
 import twilio from "twilio";
 
 function isConfigured(val) {
-  return Boolean(val && !val.startsWith("your_") && !val.startsWith("ACxxx"));
+  return Boolean(val && !/^(your_|replace_|ACx)/i.test(val));
 }
 
 export async function sendOtp({ channel, target, otp }) {
@@ -49,6 +49,11 @@ export async function sendOtp({ channel, target, otp }) {
     return { delivered: true, provider: "twilio" };
   }
 
-  console.log(`[OTP ${channel.toUpperCase()}] Target: ${target} -> Code: ${otp}`);
+  if (isTest) return { delivered: false, provider: "test" };
+  if (process.env.NODE_ENV === "production") {
+    return { delivered: false, provider: "unconfigured" };
+  }
+
+  console.info(`Development OTP for ${channel.toUpperCase()}: ${otp}`);
   return { delivered: false, provider: "dev-console" };
 }

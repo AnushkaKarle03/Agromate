@@ -73,7 +73,7 @@ AgroMate is a greenfield agricultural marketplace web platform. The backend Expr
 
 | Setting | Default | Source | Notes |
 |---|---|---|---|
-| `DATABASE_URL` | — | `.env` | `postgresql://agromate_user:postgres1234@localhost:5432/agromate?sslmode=disable` |
+| `DATABASE_URL` | — | `.env` | `postgresql://USER:PASSWORD@localhost:5432/agromate?sslmode=disable` |
 | `PORT` | `3000` | `.env` or hardcoded | Falls back to 3000 if not set |
 | `JWT_SECRET` | — | — | Not yet configured (PLAN-001) |
 | `CLOUDINARY_URL` | — | — | Not yet configured (PLAN-001) |

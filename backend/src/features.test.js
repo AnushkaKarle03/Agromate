@@ -208,6 +208,13 @@ describe("Remaining Integration Test Cases (Items 1–12)", () => {
     jobId = postAfter.body.job.id;
   });
 
+  it("blocks role-specific APIs for users without that role", async () => {
+    const res = await request(app)
+      .get("/api/labourers/me")
+      .set("Authorization", `Bearer ${farmerToken}`);
+    expect(res.statusCode).toBe(403);
+  });
+
   it("5. Prevents duplicate job application by same labourer (409)", async () => {
     const first = await request(app)
       .post(`/api/jobs/${jobId}/apply`)
@@ -242,6 +249,12 @@ describe("Remaining Integration Test Cases (Items 1–12)", () => {
     expect(accept1.statusCode).toBe(200);
     expect(accept1.body.booking.status).toBe("accepted");
 
+    const farmerCompletes = await request(app)
+      .patch(`/api/bookings/${bookingId}/status`)
+      .set("Authorization", `Bearer ${farmerToken}`)
+      .send({ status: "completed" });
+    expect(farmerCompletes.statusCode).toBe(409);
+
     // Second farmer tries to book same labourer on same date -> 409
     const doubleBook = await request(app)
       .post("/api/bookings")
@@ -271,7 +284,7 @@ describe("Remaining Integration Test Cases (Items 1–12)", () => {
 
     const complete = await request(app)
       .patch(`/api/bookings/${bookingId}/status`)
-      .set("Authorization", `Bearer ${farmerToken}`)
+      .set("Authorization", `Bearer ${labourerToken}`)
       .send({ status: "completed" });
     expect(complete.statusCode).toBe(200);
 
@@ -288,13 +301,30 @@ describe("Remaining Integration Test Cases (Items 1–12)", () => {
     expect(rateDup.statusCode).toBe(409);
   });
 
-  it("10 & 11. Records payment (paid) and lets admin resolve complaint with refund", async () => {
-    const payRes = await request(app)
+  it("10 & 11. Requires provider confirmation before marking an in-person payment paid", async () => {
+    const gatewayPayment = await request(app)
       .post("/api/payments")
       .set("Authorization", `Bearer ${farmerToken}`)
       .send({ booking_id: bookingId, method: "razorpay", amount: 450 });
+    expect(gatewayPayment.statusCode).toBe(400);
+
+    const payRes = await request(app)
+      .post("/api/payments")
+      .set("Authorization", `Bearer ${farmerToken}`)
+      .send({ booking_id: bookingId, method: "cash", amount: 450 });
     expect(payRes.statusCode).toBe(201);
-    expect(payRes.body.payment.status).toBe("paid");
+    expect(payRes.body.payment.status).toBe("pending");
+
+    const farmerConfirm = await request(app)
+      .patch(`/api/payments/${payRes.body.payment.id}/confirm`)
+      .set("Authorization", `Bearer ${farmerToken}`);
+    expect(farmerConfirm.statusCode).toBe(403);
+
+    const providerConfirm = await request(app)
+      .patch(`/api/payments/${payRes.body.payment.id}/confirm`)
+      .set("Authorization", `Bearer ${labourerToken}`);
+    expect(providerConfirm.statusCode).toBe(200);
+    expect(providerConfirm.body.payment.status).toBe("paid");
 
     const compRes = await request(app)
       .post("/api/complaints")
@@ -401,7 +431,7 @@ describe("Remaining Integration Test Cases (Items 1–12)", () => {
     expect(pubFarmer.body.profile.farm_address).toBe("Plot 42, Sinnar");
     // Email must remain private and NOT be exposed publicly
     expect(pubFarmer.body.profile.email).toBeUndefined();
-    expect(pubFarmer.body.profile.phone).toBe(FARMER_PHONE);
+    expect(pubFarmer.body.profile.phone).toBeUndefined();
     expect(pubFarmer.body.profile.preferred_language).toBe("mr");
   });
 
@@ -800,7 +830,7 @@ describe("Remaining Integration Test Cases (Items 1–12)", () => {
 
     const complete = await request(app)
       .patch(`/api/bookings/${reviewBookingId}/status`)
-      .set("Authorization", `Bearer ${farmerToken}`)
+      .set("Authorization", `Bearer ${labourerToken}`)
       .send({ status: "completed" });
     expect(complete.statusCode).toBe(200);
 

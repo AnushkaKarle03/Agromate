@@ -90,6 +90,10 @@ export async function apiFetch(path, options = {}) {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && token) {
+      localStorage.removeItem("agromate_token");
+      emit("agromate:auth-expired");
+    }
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   if (method === "GET") {

@@ -1,1 +1,1 @@
-ALTER TABLE users DROP COLUMN IF EXISTS id_document_url;
+-- Retained for compatibility with databases that still hold legacy identity-document metadata.

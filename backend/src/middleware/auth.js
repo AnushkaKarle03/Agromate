@@ -1,12 +1,11 @@
 import jwt from "jsonwebtoken";
 import pool from "../db/pool.js";
-
-const JWT_SECRET = process.env.JWT_SECRET || "agromate_dev_secret_key_change_in_prod";
+import { getJwtSecret } from "../config.js";
 
 export function signToken(user) {
   return jwt.sign(
     { userId: user.id, role: user.role },
-    JWT_SECRET,
+    getJwtSecret(),
     { expiresIn: "7d" }
   );
 }
@@ -17,8 +16,13 @@ export async function authenticate(req, res, next) {
     return res.status(401).json({ error: "Authentication required" });
   }
   const token = header.slice(7);
+  let payload;
   try {
-    const payload = jwt.verify(token, JWT_SECRET);
+    payload = jwt.verify(token, getJwtSecret());
+  } catch {
+    return res.status(401).json({ error: "Invalid or expired token" });
+  }
+  try {
     const { rows } = await pool.query(
       "SELECT id, name, phone, email, role, roles, is_verified, is_suspended, preferred_language, profile_photo_url, address, farm_address, latitude, longitude, dob, gender FROM users WHERE id = $1",
       [payload.userId]
@@ -30,9 +34,9 @@ export async function authenticate(req, res, next) {
       return res.status(403).json({ error: "Account is suspended" });
     }
     req.user = rows[0];
-    next();
-  } catch {
-    return res.status(401).json({ error: "Invalid or expired token" });
+    return next();
+  } catch (err) {
+    return next(err);
   }
 }
 

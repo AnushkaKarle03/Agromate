@@ -1,104 +1,154 @@
-# AGENT_MD — AI-Assisted Software Development Framework
+# AgroMate
 
-> Copy this entire folder into the root of your project.
-> Then customise the files for your project.
+AgroMate is a mobile-friendly agricultural marketplace for farmers, labourers, and machinery owners. Users can discover services, publish jobs, respond to job requests, request bookings, report in-person payments for provider confirmation, rate completed bookings, and raise complaints.
 
-## What This Is
+## Technology
 
-A structured documentation framework that helps AI coding agents (Claude, Cursor, Gemini, etc.) develop software with you in a disciplined, traceable way. It provides:
+- Frontend: React 19, Vite, Tailwind CSS, React Router dependency not currently used, i18next
+- Backend: Node.js (ES modules), Express 5, JWT, bcryptjs, Nodemailer, Twilio
+- Database: PostgreSQL with ordered SQL migrations
+- Hosting targets: Vercel (frontend), Render Web Service and PostgreSQL (backend)
 
-- A **master specification** (`spec.md`) — the single source of truth for what the project is and where it's going
-- A **plan/report lifecycle** — numbered plans (what to do) and reports (what was done) with matching IDs
-- A **current state report** — a living snapshot of the real codebase, updated after major work
-- **Reconciliation reports** — gap analysis between spec and reality
-- **Authoring rules** — consistent formatting that any AI agent can follow
+Payment records currently support cash and in-person UPI only. Farmers report payment and the provider confirms receipt before it is marked paid. No online payment gateway is integrated.
 
-## Folder Structure
+## Project layout
 
-```
-AGENT_MD/
-├── README.md                         # This file — usage guide
-├── spec.md                           # Master project specification (fill in, or generate with spec_init.md)
-├── spec_init.md                      # AI-guided interview to generate spec.md from a brain dump
-├── reconciliation-001.md             # Gap analysis template: spec vs. reality
-├── examples/                         # ⚠️ Delete this folder before shipping your project
-│   ├── README.md                     # Index of examples and fictional project description
-│   ├── spec_example.md               # Fully filled spec for a sample project (TaskFlow API)
-│   ├── current_state_example.md      # Filled-in current state report
-│   ├── reconciliation_example.md     # Filled-in reconciliation report
-│   ├── plans/
-│   │   └── PLAN-001_example.md       # Filled-in plan
-│   └── reports/
-│       └── REPORT-001_example.md     # Filled-in report
-└── plan/
-    ├── rules.md                      # Authoring conventions for plans & reports
-    ├── current_state_report.md       # Living project state snapshot (fill in for your project)
-    ├── plans/                        # Forward-looking: what will be done
-    │   └── PLAN-000_template.md      # Template — copy to start a new plan
-    └── reports/                      # Backward-looking: what was done
-        ├── README.md                 # Report index
-        └── REPORT-000_template.md    # Template — copy when closing a plan
+```text
+backend/src/app.js              Express API and health check
+backend/src/routes/             Authentication, marketplace, jobs, bookings, admin APIs
+backend/src/services/           OTP delivery and notifications
+backend/src/db/                 PostgreSQL pool and migration runner
+backend/scripts/                Safe test runner and first-admin provisioning
+database/migrations/            Ordered, tracked PostgreSQL migrations
+database/seed.mjs               Explicitly enabled local demo data only
+frontend/src/                   React application, pages, API client, translations
+frontend/vercel.json            SPA route fallback
+render.yaml                     Render Web Service blueprint
 ```
 
-> **Serial number `000` is reserved for templates.** Real plans and reports start at `001`.
->
-> **The `examples/` folder is for learning only.** It contains a fully worked fictional project
-> (TaskFlow API) showing what every document looks like when complete. Delete it once you are
-> comfortable with the framework — it has no effect on how the framework operates.
+## Local installation
 
-## Setup
+Requires Node.js 20+ and PostgreSQL 14+.
 
-1. Copy the `AGENT_MD/` folder into your project root.
-2. At the start of each AI session, paste:
-   ```
-   Here is my project spec (see AGENT_MD/spec.md). Today we are implementing
-   [FEATURE NAME]. Follow the rules in AGENT_MD/plan/rules.md when writing
-   plans or reports. Use TDD: write tests first, get my approval, then implement.
-   ```
+1. Copy `backend/.env.example` to `backend/.env`, set a local PostgreSQL connection string and a unique JWT secret (at least 32 characters), and leave `NODE_ENV=development`.
+2. Set `FRONTEND_ORIGIN=http://localhost:5173`.
+3. Install dependencies with `npm ci` in both `backend/` and `frontend/`.
+4. Create an empty local database, then from `backend/` run `npm run migrate`.
+5. Start the API with `npm run dev` in `backend/`; it listens on `PORT` (default 3000).
+6. Copy `frontend/.env.example` to `frontend/.env.local`; set `VITE_API_URL=http://localhost:3000/api`.
+7. Start the UI with `npm run dev` in `frontend/`; Vite serves it at port 5173.
 
-## How to Use
+Do not copy production credentials into frontend environment files. Only `VITE_API_URL` is needed by the browser build.
 
-### 0. Generate your `spec.md` (recommended for new projects)
+## Environment variables
 
-Instead of filling in the blank template manually, run the AI-guided initialiser:
+Backend variables:
 
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Yes | PostgreSQL connection URL |
+| `JWT_SECRET` | Yes in production | JWT signing secret; use a random value of at least 32 characters |
+| `FRONTEND_ORIGIN` | Yes in production | Comma-separated exact allowed frontend origins |
+| `PORT` | No | Render-provided listener port; defaults to 3000 locally |
+| `PG_POOL_MAX` | No | PostgreSQL pool size, 1–50; defaults to 10 |
+| `EMAIL_USER`, `EMAIL_APP_PASSWORD` | For Gmail OTP | Gmail address and Google App Password |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | For SMS OTP | Twilio credentials and sender number |
+| `DEFAULT_COUNTRY_CODE` | No | Country prefix for local 10-digit phone numbers; defaults to `+91` |
+| `TEST_DATABASE_URL` | For integration tests | Dedicated PostgreSQL database with `test` in its database name |
+| `AGROMATE_ALLOW_DEMO_SEED`, `DEMO_PASSWORD` | Local demo only | Explicit local seeding gate and strong local demo password |
+| `ADMIN_NAME`, `ADMIN_PHONE`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First admin only | One-time administrator provisioning values |
+
+Hosting-provider environment variables take precedence over `.env`. Production startup fails with a configuration error if `DATABASE_URL`, `JWT_SECRET`, or `FRONTEND_ORIGIN` is absent or invalid. Never commit `.env` files.
+
+## Database
+
+The migration runner creates `schema_migrations`, applies only pending migrations in transactions, and uses a PostgreSQL advisory lock. Run migrations separately from the API:
+
+```sh
+cd backend
+npm run migrate
 ```
-Follow AGENT_MD/spec_init.md. My raw project idea is: [paste your brain dump here]
+
+The migration details, legacy-database handling, and safe rollback guidance are in [`database/migrations/README.md`](database/migrations/README.md). Back up production PostgreSQL before applying schema changes.
+
+### First administrator
+
+After migrations complete, securely set `ADMIN_NAME`, `ADMIN_PHONE`, `ADMIN_EMAIL` (optional), and a unique strong `ADMIN_PASSWORD` in the backend process environment. Run `npm run create-admin` once from `backend/`. The command refuses to create an administrator if one already exists and does not print credentials. Remove/unset the provisioning variables afterward. Never use seed data to provision a production administrator.
+
+### Local demo data
+
+Demo seeding is disabled by default and always refuses `NODE_ENV=production`. Set `AGROMATE_ALLOW_DEMO_SEED=true` and a strong `DEMO_PASSWORD` only in a disposable local database, then run `npm run seed` from `backend/`. The seed script does not delete records, overwrite existing user credentials, or create an admin.
+
+## Email and SMS OTP
+
+For Gmail, enable 2-Step Verification and create an App Password; configure `EMAIL_USER` and `EMAIL_APP_PASSWORD`. For Twilio, configure the Account SID, Auth Token, and verified sender number. OTP delivery returns a service-unavailable error if the requested production provider is not configured; development-only fallback codes are not returned by production APIs. Set real provider credentials only in the backend host's secret environment settings.
+
+## Run and validate
+
+```sh
+# Backend integration tests migrate and use only TEST_DATABASE_URL.
+cd backend
+npm test
+
+# Frontend production build and existing static checks.
+cd ../frontend
+npm run build
+npm run check:translations
+npm run check:offline
+npm run check:pwa
 ```
 
-The agent will interview you, fill any gaps, and write a complete `AGENT_MD/spec.md` for you.
-If you prefer to fill it in manually, open `AGENT_MD/spec.md` directly.
+Integration tests delete their reserved fixture users, so `TEST_DATABASE_URL` must point to a dedicated database whose name contains `test`; the test runner refuses other database names. No frontend unit-test runner is currently configured.
 
-### 1. Customise `spec.md`
+The API health endpoint is `GET /api/health`; it returns success only when PostgreSQL is reachable.
 
-Fill in your project overview, tech stack, architectural principles, codebase inventory, and feature index.
+## GitHub
 
-### 2. Populate `current_state_report.md`
+Create a private or public GitHub repository according to your data and collaboration needs, then from the project root:
 
-Do an initial audit of your codebase and fill in the source code inventory, known issues, and operational status.
+```sh
+git add .
+git commit -m "Prepare AgroMate for deployment"
+git branch -M main
+git remote add origin https://github.com/OWNER/REPOSITORY.git
+git push -u origin main
+```
 
-### 3. Start a plan/report cycle
+Check `git status` and the staged file list before pushing. Never stage `.env` files or credentials.
 
-When you begin a new feature or fix:
+## Render backend and PostgreSQL
 
-1. Copy `plan/plans/PLAN-000_template.md` to `plan/plans/PLAN-NNN_slug.md`
-2. Fill in all sections; set status to `Draft`
-3. Change status to `In-Progress` when you start work
-4. When done, copy `plan/reports/REPORT-000_template.md` to `plan/reports/REPORT-NNN_slug.md`
-5. Mark the plan `Completed`
-6. Update `current_state_report.md` with a summary of what changed
+1. Create a Render PostgreSQL instance and a Web Service from this repository's `render.yaml`.
+2. Set the Web Service `DATABASE_URL` from the Render PostgreSQL connection details and `FRONTEND_ORIGIN` to the exact deployed Vercel origin.
+3. Keep the generated `JWT_SECRET`; set Gmail/Twilio secrets only if those integrations are required.
+4. The blueprint runs `npm ci`, applies migrations in the pre-deploy step, starts `npm start`, and checks `/api/health`.
+5. Provision the first administrator using the secure one-time process above.
 
-### 4. Reconcile periodically
+Render URLs and database credentials are deployment-specific and are not hardcoded in the repository. Confirm a successful health check before routing users to the service.
 
-When the spec and reality drift apart, create a new `reconciliation-NNN.md` (copy and increment the serial) to identify gaps and prioritise fixes.
+## Vercel frontend
 
-## Key Principles
+1. Import the repository in Vercel and set the project root directory to `frontend`.
+2. Use `npm ci` for install, `npm run build` for build, and `dist` as output.
+3. Set `VITE_API_URL` to the deployed Render API URL ending in `/api`.
+4. Set the backend `FRONTEND_ORIGIN` to the deployed Vercel origin; redeploy the backend after changing it.
+5. The included Vercel rewrite sends client-side routes to `index.html`.
 
-- **Plans are forward-looking** — what will be done, with task breakdowns and risks
-- **Reports are backward-looking** — what was done, with evidence and lessons learned
-- **Plan NNN → Report NNN** — every report matches its plan by serial number
-- **Test-first workflow** — write tests before implementation
-- **Tables over prose** — structured data is easier for AI agents to parse
-- **Concrete over vague** — "Add retry loop in `downloader.py:fetch()`" not "improve error handling"
+Vite variables are public browser values. Never put database credentials, JWT secrets, Gmail passwords, Twilio tokens, or other secrets in `VITE_*` variables.
 
+## Troubleshooting
 
+- **API fails to start in production:** Set `DATABASE_URL`, `JWT_SECRET` (32+ characters), and a valid `FRONTEND_ORIGIN`.
+- **Health endpoint returns 503:** Check the Render database status, connection URL, network access, and migration state. Do not paste connection strings into logs or issue reports.
+- **Browser reports CORS errors:** `FRONTEND_ORIGIN` must exactly match the deployed site origin, including scheme and any custom domain.
+- **OTP returns 503:** Configure Gmail or Twilio backend credentials for the selected channel; provider credentials are not included in this repository.
+- **Integration tests stop before running:** Configure `TEST_DATABASE_URL` to an isolated database with `test` in its name.
+- **Migration fails on a unique index:** The runner preserves existing records and stops. Review conflicting booking rows manually after a backup; do not delete production data to force deployment.
+
+## Reports
+
+- [`PROJECT_AUDIT_REPORT.md`](PROJECT_AUDIT_REPORT.md)
+- [`SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md)
+- [`TEST_REPORT.md`](TEST_REPORT.md)
+- [`DEPLOYMENT_CHECKLIST.md`](DEPLOYMENT_CHECKLIST.md)
+- [`FINAL_PROJECT_STATUS.md`](FINAL_PROJECT_STATUS.md)

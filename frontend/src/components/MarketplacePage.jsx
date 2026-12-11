@@ -22,6 +22,7 @@ export function MarketplacePage() {
   const [requestJobIds, setRequestJobIds] = useState({ labourer: "", owner: "" });
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [loading, setLoading] = useState(true);
 
   const [jobForm, setJobForm] = useState({
     title: "",
@@ -48,6 +49,8 @@ export function MarketplacePage() {
   const [bookingDate, setBookingDate] = useState(new Date().toISOString().slice(0, 10));
 
   const loadData = async () => {
+    setErr("");
+    setLoading(true);
     const geoParams =
       user?.latitude != null && user?.longitude != null
         ? { lat: user.latitude, lng: user.longitude, radius_km: nearbyRadius }
@@ -64,17 +67,18 @@ export function MarketplacePage() {
       return query.toString() ? `?${query}` : "";
     };
     const [l, m, j] = await Promise.all([
-      apiFetch(`/labourers${queryString({ ...geoParams, ...(userRoles.includes("farmer") ? { available_date: bookingDate } : {}) }, "labourers")}`).catch(() => ({ labourers: [] })),
-      apiFetch(`/machinery${queryString({ ...geoParams, ...(userRoles.includes("farmer") ? { available_date: bookingDate } : {}) }, "machinery")}`).catch(() => ({ machinery: [] })),
-      apiFetch(`/jobs${queryString(geoParams, "jobs")}`).catch(() => ({ jobs: [] })),
+      apiFetch(`/labourers${queryString({ ...geoParams, ...(userRoles.includes("farmer") ? { available_date: bookingDate } : {}) }, "labourers")}`).catch((error) => { setErr(error.message); return { labourers: [] }; }),
+      apiFetch(`/machinery${queryString({ ...geoParams, ...(userRoles.includes("farmer") ? { available_date: bookingDate } : {}) }, "machinery")}`).catch((error) => { setErr(error.message); return { machinery: [] }; }),
+      apiFetch(`/jobs${queryString(geoParams, "jobs")}`).catch((error) => { setErr(error.message); return { jobs: [] }; }),
     ]);
     setLabourers(l.labourers || []);
     setMachinery(m.machinery || []);
     setJobs(j.jobs || []);
 
     if (user && userRoles.includes("farmer")) {
-      apiFetch("/jobs/my").then((d) => setMyJobs(d.jobs || [])).catch(() => {});
+      apiFetch("/jobs/my").then((d) => setMyJobs(d.jobs || [])).catch((error) => setErr(error.message));
     }
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -289,6 +293,7 @@ export function MarketplacePage() {
 
       {msg && <div className="p-3 rounded-xl bg-green-50 border border-green-200 text-green-800 text-sm">{msg}</div>}
       {err && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">{err}</div>}
+      {loading && <p role="status" className="text-sm text-stone-500">Loading marketplace…</p>}
 
       {userRoles.includes("farmer") && section !== "jobs" && (
         <div className="flex items-center gap-3 bg-white p-3 rounded-xl border border-stone-200 text-sm">

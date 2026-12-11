@@ -150,22 +150,6 @@ export function AuthModal() {
     }
   };
 
-  const quickDemoLogin = async (demoPhone) => {
-    setError("");
-    setBusy(true);
-    try {
-      const data = await apiFetch("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ channel: "sms", phone: demoPhone, password: "Demo@123" }),
-      });
-      loginSuccess(data.token, data.user);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-md p-4"
@@ -447,28 +431,6 @@ export function AuthModal() {
           </button>
         </form>
 
-        {mode === "login" && (
-          <div className="mt-4 pt-3 border-t border-stone-200 text-xs text-stone-500">
-            <p className="font-semibold text-stone-700 mb-1">{t("quickDemoSignIn")}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { label: t("roleFarmer"), phone: "9000000001" },
-                { label: t("roleLabourer"), phone: "9000000002" },
-                { label: t("roleOwner"), phone: "9000000004" },
-                { label: t("adminRole"), phone: "9000000000" },
-              ].map((d) => (
-                <button
-                  key={d.phone}
-                  type="button"
-                  onClick={() => quickDemoLogin(d.phone)}
-                  className="px-2 py-1 rounded bg-stone-100 hover:bg-stone-200 text-stone-700 font-medium"
-                >
-                  {d.label}: {d.phone}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

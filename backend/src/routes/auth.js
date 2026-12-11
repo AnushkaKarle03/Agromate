@@ -2,8 +2,10 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import pool from "../db/pool.js";
 import { authenticate, signToken } from "../middleware/auth.js";
+import { rateLimit } from "../middleware/rateLimit.js";
 import { sendOtp } from "../services/otpSender.js";
 import { normalizeCoordinates } from "../utils/location.js";
+import { randomInt } from "node:crypto";
 
 const router = Router();
 const ALLOWED_ROLES = ["farmer", "labourer", "owner"];
@@ -30,29 +32,42 @@ function resolveContact({ channel, phone, email }) {
 }
 
 async function verifyOtpCode(target, channel, otp) {
-  if (!otp) {
+  if (!/^\d{6}$/.test(String(otp || "").trim())) {
     return { ok: false, status: 400, error: "OTP is required" };
   }
-  const { rows } = await pool.query(
-    `SELECT * FROM otp_codes
-     WHERE target = $1 AND channel = $2 AND used = FALSE AND expires_at > NOW()
-     ORDER BY created_at DESC LIMIT 1`,
-    [target, channel]
-  );
-  if (!rows.length) {
-    return { ok: false, status: 401, error: "OTP expired or not found" };
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `SELECT * FROM otp_codes
+       WHERE target = $1 AND channel = $2 AND used = FALSE AND expires_at > NOW()
+       ORDER BY created_at DESC LIMIT 1 FOR UPDATE`,
+      [target, channel]
+    );
+    if (!rows.length) {
+      await client.query("COMMIT");
+      return { ok: false, status: 401, error: "OTP expired or not found" };
+    }
+    const record = rows[0];
+    if (record.attempts >= 5) {
+      await client.query("COMMIT");
+      return { ok: false, status: 429, error: "Too many OTP attempts. Request a new OTP." };
+    }
+    const match = await bcrypt.compare(String(otp).trim(), record.code_hash);
+    if (!match) {
+      await client.query("UPDATE otp_codes SET attempts = attempts + 1 WHERE id = $1", [record.id]);
+      await client.query("COMMIT");
+      return { ok: false, status: 401, error: "Invalid OTP" };
+    }
+    await client.query("UPDATE otp_codes SET used = TRUE WHERE id = $1", [record.id]);
+    await client.query("COMMIT");
+    return { ok: true };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
   }
-  const record = rows[0];
-  if (record.attempts >= 5) {
-    return { ok: false, status: 429, error: "Too many OTP attempts. Request a new OTP." };
-  }
-  const match = await bcrypt.compare(String(otp).trim(), record.code_hash);
-  if (!match) {
-    await pool.query("UPDATE otp_codes SET attempts = attempts + 1 WHERE id = $1", [record.id]);
-    return { ok: false, status: 401, error: "Invalid OTP" };
-  }
-  await pool.query("UPDATE otp_codes SET used = TRUE WHERE id = $1", [record.id]);
-  return { ok: true };
 }
 
 async function findUserByContact(channel, target) {
@@ -61,9 +76,14 @@ async function findUserByContact(channel, target) {
   return rows[0] || null;
 }
 
-router.post("/request-otp", async (req, res, next) => {
+router.post("/request-otp", rateLimit({ windowMs: 60_000, max: 3 }), async (req, res, next) => {
+  const client = await pool.connect().catch(next);
+  if (!client) return;
   try {
     const { purpose = "login" } = req.body;
+    if (!["login", "register"].includes(purpose)) {
+      return res.status(400).json({ error: "purpose must be login or register" });
+    }
     const contact = resolveContact(req.body);
     if (contact.error) {
       return res.status(400).json({ error: contact.error });
@@ -81,27 +101,52 @@ router.post("/request-otp", async (req, res, next) => {
       });
     }
 
-    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))", [
+      contact.target,
+      contact.channel,
+    ]);
+    if (process.env.NODE_ENV !== "test") {
+      const recent = await client.query(
+        `SELECT id FROM otp_codes
+         WHERE target = $1 AND channel = $2 AND created_at > NOW() - INTERVAL '60 seconds'
+         ORDER BY created_at DESC LIMIT 1`,
+        [contact.target, contact.channel]
+      );
+      if (recent.rows.length) {
+        await client.query("ROLLBACK");
+        return res.status(429).json({ error: "Please wait before requesting another OTP." });
+      }
+    }
+
+    const otp = String(randomInt(100000, 1_000_000));
     const codeHash = await bcrypt.hash(otp, 8);
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    await pool.query(
+    await client.query(
       "INSERT INTO otp_codes (phone, target, channel, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5)",
       [contact.channel === "sms" ? contact.target : null, contact.target, contact.channel, codeHash, expiresAt]
     );
 
     const delivery = await sendOtp({ channel: contact.channel, target: contact.target, otp });
+    if (delivery.provider === "unconfigured") {
+      await client.query("ROLLBACK");
+      return res.status(503).json({ error: "OTP delivery is not configured for this channel." });
+    }
+    await client.query("COMMIT");
     res.json({
       message: delivery.delivered
         ? `OTP sent via ${delivery.provider}`
-        : `OTP generated via dev console (${contact.channel.toUpperCase()})`,
+        : "Development OTP generated.",
       channel: contact.channel,
-      target: contact.target,
       delivered: delivery.delivered,
       devOtp: process.env.NODE_ENV === "test" ? otp : undefined,
     });
   } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
     next(err);
+  } finally {
+    client.release();
   }
 });
 
@@ -169,7 +214,7 @@ router.post("/register", async (req, res, next) => {
   }
 });
 
-router.post("/verify-otp", async (req, res, next) => {
+router.post("/verify-otp", rateLimit({ windowMs: 15 * 60_000, max: 10 }), async (req, res, next) => {
   try {
     const { otp } = req.body;
     const contact = resolveContact(req.body);
@@ -197,7 +242,7 @@ router.post("/verify-otp", async (req, res, next) => {
   }
 });
 
-router.post("/login", async (req, res, next) => {
+router.post("/login", rateLimit({ windowMs: 15 * 60_000, max: 10 }), async (req, res, next) => {
   try {
     const { password } = req.body;
     if (!password) {
@@ -370,7 +415,7 @@ router.patch("/profile", authenticate, async (req, res, next) => {
 router.get("/users/:id/public", async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, name, phone, role, roles, preferred_language, is_verified, profile_photo_url, address, farm_address, dob, gender
+      `SELECT id, name, role, roles, preferred_language, is_verified, profile_photo_url, address, farm_address, dob, gender
        FROM users
        WHERE id = $1 AND is_suspended = FALSE`,
       [req.params.id]
@@ -383,7 +428,6 @@ router.get("/users/:id/public", async (req, res, next) => {
     const publicProfile = {
       id: u.id,
       name: u.name,
-      phone: u.phone,
       role: u.role,
       roles: userRoles,
       preferred_language: u.preferred_language,
