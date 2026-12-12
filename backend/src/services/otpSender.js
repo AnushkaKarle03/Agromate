@@ -1,4 +1,4 @@
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
 import twilio from "twilio";
 
 function isConfigured(val) {
@@ -30,28 +30,6 @@ export async function sendOtp({ channel, target, otp }) {
     });
     return { delivered: true, provider: "gmail" };
   }
-  if (
-    !isTest &&
-    channel === "email" &&
-    isConfigured(process.env.RESEND_API_KEY)
-  ) {
-    const resend = new Resend(process.env.RESEND_API_KEY);
-
-    const { data, error } = await resend.emails.send({
-      from: process.env.EMAIL_FROM || "AgroMate <onboarding@resend.dev>",
-      to: target,
-      subject: "Your AgroMate Verification OTP",
-      text: `Your AgroMate OTP is ${otp}. It expires in 5 minutes.`,
-      html: `<p>Your AgroMate OTP is <strong>${otp}</strong>. It expires in 5 minutes.</p>`,
-    });
-
-    if (error) {
-      throw new Error(`Resend email failed: ${error.message}`);
-    }
-
-    return { delivered: true, provider: "resend" };
-  }
-
 
   if (
     !isTest &&
